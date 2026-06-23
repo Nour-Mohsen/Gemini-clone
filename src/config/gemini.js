@@ -10,7 +10,9 @@ if (!apiKey) {
 }
 
 const genAI = new GoogleGenerativeAI(apiKey);
-const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+
+const primaryModel = import.meta.env.VITE_GEMINI_MODEL || "gemini-2.5-flash";
+const fallbackModel = "gemini-2.5-flash-lite";
 
 const generationConfig = {
     temperature: 1,
@@ -19,6 +21,11 @@ const generationConfig = {
     maxOutputTokens: 8192,
     responseMimeType: "text/plain",
 };
+
+function isQuotaError(error) {
+    const message = error?.message ?? "";
+    return message.includes("429") || message.toLowerCase().includes("quota");
+}
 
 export function getGeminiErrorMessage(error) {
     const message = error?.message ?? "";
@@ -31,22 +38,19 @@ export function getGeminiErrorMessage(error) {
         return "Invalid API key. Check VITE_GEMINI_API_KEY in your .env file, then restart the dev server.";
     }
 
-    if (message.includes("503") || message.toLowerCase().includes("high demand")) {
-        return "Gemini is busy right now. Please try again in a moment.";
+    if (isQuotaError(error)) {
+        return "Daily API quota reached for this model. Wait until midnight Pacific Time, or create a new key in Google AI Studio. You can also set VITE_GEMINI_MODEL=gemini-2.5-flash-lite in .env.";
     }
 
-    if (message.includes("429") || message.toLowerCase().includes("quota")) {
-        return "API quota exceeded. Check your usage limits in Google AI Studio.";
+    if (message.includes("503") || message.toLowerCase().includes("high demand")) {
+        return "Gemini is busy right now. Please try again in a moment.";
     }
 
     return "Something went wrong. Please try again.";
 }
 
-async function sendMessageToGemini(prompt) {
-    if (!prompt?.trim()) {
-        throw new Error("Prompt cannot be empty.");
-    }
-
+async function sendWithModel(modelName, prompt) {
+    const model = genAI.getGenerativeModel({ model: modelName });
     const chatSession = model.startChat({
         generationConfig,
         history: [],
@@ -60,6 +64,23 @@ async function sendMessageToGemini(prompt) {
     }
 
     return text;
+}
+
+async function sendMessageToGemini(prompt) {
+    if (!prompt?.trim()) {
+        throw new Error("Prompt cannot be empty.");
+    }
+
+    try {
+        return await sendWithModel(primaryModel, prompt);
+    } catch (error) {
+        // Fall back to a lighter model when the primary model hits quota limits.
+        if (isQuotaError(error) && primaryModel !== fallbackModel) {
+            return await sendWithModel(fallbackModel, prompt);
+        }
+
+        throw error;
+    }
 }
 
 export default sendMessageToGemini;
