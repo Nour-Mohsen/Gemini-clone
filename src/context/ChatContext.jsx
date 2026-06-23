@@ -1,6 +1,6 @@
 import { createContext, useState } from "react";
 import PropTypes from "prop-types";
-import sendMessageToGemini from "../config/gemini";
+import sendMessageToGemini, { getGeminiErrorMessage } from "../config/gemini";
 
 export const ChatContext = createContext();
 
@@ -47,6 +47,12 @@ const ChatProvider = ({ children }) => {
 
         const prompt = promptFromHistory ?? promptInput;
 
+        if (!prompt?.trim()) {
+            setIsLoadingResponse(false);
+            setIsShowingResponse(false);
+            return;
+        }
+
         try {
             if (promptFromHistory === undefined) {
                 setRecentPrompts((previous) => [...previous, promptInput]);
@@ -63,7 +69,7 @@ const ChatProvider = ({ children }) => {
             });
         } catch (error) {
             console.error("Gemini API request failed:", error);
-            setFormattedResponse("Something went wrong. Please try again.");
+            setFormattedResponse(getGeminiErrorMessage(error));
         } finally {
             setIsLoadingResponse(false);
             setPromptInput("");
